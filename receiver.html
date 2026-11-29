@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html>
+<html lang="pt">
 <head>
-  <meta charset="utf-8">
-  <title>Campainha Receiver</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tapo Stream Browser Test</title>
   <style>
     html, body {
       margin: 0;
@@ -11,16 +12,88 @@
       height: 100%;
       background: #000;
       overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-family: sans-serif;
     }
-    iframe {
+    video {
       width: 100%;
       height: 100%;
-      border: none;
+      object-fit: contain;
+      background: #000;
+    }
+    #status {
+      position: fixed;
+      top: 10px;
+      left: 10px;
+      background: rgba(0, 0, 0, 0.7);
+      padding: 6px 10px;
+      border-radius: 4px;
+      font-size: 13px;
+      z-index: 10;
     }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
 </head>
 <body>
-  <iframe id="player" src="about:blank"></iframe>
+  <div id="status">A iniciar...</div>
+  <video id="video" controls autoplay muted playsinline></video>
 
-  <script src="//www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
   <script>
+    const streamUrl = "http://192.168.1.253:1984/api/stream.m3u8?src=doorbell&mp4";
+    const video = document.getElementById("video");
+    const statusEl = document.getElementById("status");
+
+    function setStatus(msg) {
+      console.log("[StreamTest]", msg);
+      statusEl.textContent = msg;
+    }
+
+    video.addEventListener("playing", () => setStatus("A reproduzir..."));
+    video.addEventListener("error", () => {
+      const err = video.error;
+      setStatus(`Erro no elemento <video>: código ${err ? err.code : "desconhecido"}`);
+    });
+
+    if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      setStatus("A usar suporte HLS nativo...");
+      video.src = streamUrl;
+      video.play().catch((e) => setStatus("Erro no play() nativo: " + e.message));
+    } else if (window.Hls && window.Hls.isSupported()) {
+      setStatus("A carregar com hls.js...");
+      const hls = new window.Hls({
+        enableWorker: true,
+        lowLatencyMode: true
+      });
+      hls.loadSource(streamUrl);
+      hls.attachMedia(video);
+
+      hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+        setStatus("Manifest carregado, a iniciar reprodução...");
+        video.play().catch((e) => setStatus("Erro no video.play(): " + e.message));
+      });
+
+      hls.on(window.Hls.Events.ERROR, (event, data) => {
+        setStatus(`Erro HLS (${data.type} / ${data.details}): fatal=${data.fatal}`);
+        if (data.fatal) {
+          switch (data.type) {
+            case window.Hls.ErrorTypes.NETWORK_ERROR:
+              hls.startLoad();
+              break;
+            case window.Hls.ErrorTypes.MEDIA_ERROR:
+              hls.recoverMediaError();
+              break;
+            default:
+              hls.destroy();
+              break;
+          }
+        }
+      });
+    } else {
+      setStatus("Este browser não suporta HLS nem hls.js.");
+    }
+  </script>
+</body>
+</html>
